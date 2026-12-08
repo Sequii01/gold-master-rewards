@@ -3,6 +3,8 @@ from urllib.parse import urlsplit
 
 def run(d,u,a,p):
     actor=u["id"]; admin=u["role"]=="superadmin"; finance=u["role"] in ("superadmin","finanzas"); teach=admin or u["role"]=="instructor"
+    from extras import extended
+    if extended(d,u,a,p):return
     key=p.get("id","")
     obj=next((i for i in d["items"] if i["id"]==key),{})
     def target():

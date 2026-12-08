@@ -7,6 +7,7 @@ from db import transaction
 from economy import *
 from actions import run
 PUBLIC=Path(__file__).parent/"public"
+if not PUBLIC.is_dir(): PUBLIC=Path(__file__).parent
 rates=defaultdict(deque);mutex=threading.Lock()
 def profile(u):return {k:v for k,v in u.items() if k!="pw"}
 def view(d,u):
@@ -22,7 +23,7 @@ def view(d,u):
     out["refs"]=[dict(id=v["id"],name=v["name"],date=v["date"],active=v["active"]) for v in d["users"].values() if v["ref"]==actor]
     out["commissions"]=[dict(ticket=k,**v) for k,v in d["commissions"].items() if fin or v["user"]==actor]
     if fin:
-        out.update(backing=d["backing"],reserve=d["reserve"],reserveSplit=d["reserveSplit"],pool=d["missionPool"],rates=d["rates"],expenses=d["expenses"],audit=d["audit"][-300:],users=[profile(v) for v in d["users"].values() if v["role"]=="cliente"])
+        out.update(backing=d["backing"],reserve=d["reserve"],reserveSplit=d["reserveSplit"],buckets=d["buckets"],reserveLog=d["reserveLog"],pool=d["missionPool"],rates=d["rates"],expenses=d["expenses"],audit=d["audit"][-300:],users=[profile(v) for v in d["users"].values() if v["role"]=="cliente"])
     return out
 def app(env,start):
     path=env["PATH_INFO"];method=env["REQUEST_METHOD"];headers=[("X-Content-Type-Options","nosniff"),("Referrer-Policy","same-origin"),("X-Frame-Options","DENY"),("Cache-Control","no-store"),("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; frame-ancestors 'none'; form-action 'self'")]
@@ -68,6 +69,12 @@ def app(env,start):
             if not u:return send("401 Unauthorized",{"error":"Inicia sesión."})
             if path=="/api/state" and method=="GET":
                 data=view(d,u);data["popup"]=s["popup"];return send("200 OK",data)
+            if path=="/api/qr" and method=="GET":
+                import qrcode
+                from qrcode.image.svg import SvgPathImage
+                from io import BytesIO
+                link=(os.environ.get("RENDER_EXTERNAL_URL") or "http://localhost:8100")+"/registro?ref="+u["id"]
+                pic=qrcode.make(link,image_factory=SvgPathImage);out=BytesIO();pic.save(out);return send("200 OK",out.getvalue(),"image/svg+xml")
             if path=="/api/file" and method=="GET":
                 iid=parse_qs(env["QUERY_STRING"]).get("id",[""])[0];it=next((x for x in d["items"] if x["id"]==iid and x.get("file")),None)
                 require(it and (u["role"] in ["instructor","superadmin"] or it["active"] and any(x["user"]==u["id"] and x["item"]==iid for x in d["enroll"])),"Archivo restringido.");return send("200 OK",base64.b64decode(it["file"]["data"]),it["file"]["type"])

@@ -43,7 +43,12 @@ def xpcredit(d,u,n):
     month=now()[:7]; u["monthXP"]=(u["monthXP"] if u["month"]==month else 0)+n; u["month"]=month
     for name,threshold,_ in RANKS:
         if before[1]<threshold<=u["xp"]:
-            u["ranks"].append(dict(name=name,date=now())); notice(d,u["id"],"Nuevo rango · "+name)
+            u["ranks"].append(dict(name=name,date=now()))
+            award={"Bronce":0,"Plata":2500,"Oro":10000,"Diamante":25000,"Élite":100000,"Master Élite":250000}[name]
+            if award and d.get("buckets",[0,0])[1]>=award:
+                d["buckets"][1]-=award;d["reserve"]-=award;move(d,u,"Premio de rango "+name,award,back=award)
+                d["reserveLog"].append(dict(user=u["id"],date=now(),amount=award,text="Premio "+name,src=1,dest="Respaldo"))
+            notice(d,u["id"],"Nuevo rango · "+name)
 def commission(d,u,lots,ticket):
     require(ticket not in d["commissions"],"Esta operación ya fue conciliada.")
     require(u["opt"] and u["account"],"Primero activa cashback y vincula la cuenta simulada.")
@@ -61,6 +66,10 @@ def commission(d,u,lots,ticket):
         if not unlocked: d["locks"].append(dict(user=parent["id"],gt=refer,ref=ticket))
     else: d["unassigned"]+=refer
     d["missionPool"]+=mission; d["reserve"]+=reserve
+    if "buckets" in d:
+        alloc=[reserve*x//100 for x in d["reserveSplit"]];alloc[0]+=reserve-sum(alloc)
+        d["buckets"]=[x+y for x,y in zip(d["buckets"],alloc)]
+        d["reserveLog"].append(dict(user=u["id"],date=now(),amount=reserve,text="Comisión "+ticket,src="Comisión",dest="Reserva"))
     d["commissions"][ticket]=dict(user=u["id"],lots=str(q),amounts=amounts,date=now(),status="Pagada y conciliada")
 def unlock(d,u):
     if all([u["opt"],u["trained"],u["verified"],u["terms"]=="1"]):
@@ -89,4 +98,6 @@ def seed():
         d["items"].append(item("course",t,lesson,category=cat,lesson=lesson,question="¿Qué unidad mide tu progreso educativo?",answer="XP",gt=0,xp=1000,file=None))
     d["items"].append(item("live","Laboratorio de recompensas","Clase práctica sobre el ecosistema.",date=(datetime.now(RD)+timedelta(days=2)).isoformat(timespec="minutes"),category="Clase gratuita",url=""))
     d["posts"].append(dict(id=uid(),title="Gold Master Founders",text="Te damos la bienvenida a la edición de demostración. Explora tu billetera, completa una misión y descubre la Academy.",active=True,date=now()))
+    from extras import add_seed
+    add_seed(d)
     return d

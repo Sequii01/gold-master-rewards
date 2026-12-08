@@ -19,6 +19,11 @@ def transaction():
         d=json.loads(row[0]) if row else seed()
         yield d
         data=json.dumps(d,separators=(",",":"))
+        if row and data!=row[0]:
+            from economy import now
+            cur.execute("CREATE TABLE IF NOT EXISTS rewards_backup (day TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+            sql="INSERT INTO rewards_backup(day,payload) VALUES(?,?) ON CONFLICT(day) DO NOTHING"
+            cur.execute(sql.replace("?","%s") if PG else sql,(now()[:10],row[0]))
         if not row or data!=row[0]:
             sql="INSERT INTO rewards_demo(id,payload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload"
             cur.execute(sql.replace("?","%s") if PG else sql,(data,))
