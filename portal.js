@@ -36,7 +36,8 @@ if(adminTab==="academy")body+=panel("Verificar asistencia",state.sessionsLive.ma
 body+=adminSupplement(adminTab);
 return '<div class="tabgroup">'+tabs.map(t=>button(tabNames[t],"adminTab",t)).join("")+'</div>'+body}
 async function mutate(action,data={}){await api("action",{...data,action,nonce:crypto.randomUUID()});await refresh();msg("Cambios guardados.")}
-document.addEventListener("input",e=>{if(e.target.id==="search")document.querySelectorAll(".product").forEach(p=>p.hidden=!p.dataset.search.includes(e.target.value.toLowerCase()))});
+function filterStore(){let query=document.querySelector("#search").value.toLowerCase(),filter=document.querySelector("#storefilter").value;document.querySelectorAll(".product").forEach(p=>p.hidden=!p.dataset.search.includes(query)||!(filter==="Todo el catálogo"||filter==="Destacados"&&p.dataset.featured==="1"||filter===p.dataset.category))}
+document.addEventListener("input",e=>{if(["search","storefilter"].includes(e.target.id))filterStore()});
 document.addEventListener("click",async e=>{let b=e.target.closest("[data-cmd]");if(!b)return;let {cmd,id}=b.dataset;
 try{
 if(cmd==="close"){modal.close();return}
@@ -47,7 +48,7 @@ if(cmd==="nav"){section=id;history.replaceState(null,"","/app#"+encodeURICompone
 if(cmd==="adminTab"){adminTab=id;draw();return}
 if(cmd==="kind"){draftKind=id;draw();return}
 if(cmd==="add"||cmd==="remove"){cart[id]=(cart[id]||0)+(cmd==="add"?1:-1);if(cart[id]<=0)delete cart[id];draw();msg("Carrito actualizado.");return}
-if(cmd==="profile"){let v=state.users.find(x=>x.id===id);dialog(v.name,table(["Campo","Valor"],[["ID",v.id],["Correo",v.email],["Rango",rankOf(v)[0]],["Cuenta",v.account],["Verificado",v.verified?"Sí":"No"],["GT disponibles",fmt(v.balance)],["Bloqueados",fmt(v.held)],["XP",fmt(v.xp)],["Referente",v.ref||"—"]])+ledger(state.ledger.filter(x=>x.user===id)));return}
+if(cmd==="profile"){let v=state.users.find(x=>x.id===id);dialog(v.name,table(["Campo","Valor"],[["ID",v.id],["Correo",v.email],["Rango",rankOf(v)[0]],["Cuenta",v.account],["Verificado",v.verified?"Sí":"No"],["GT disponibles",fmt(v.balance)],["Bloqueados",fmt(v.held)],["XP",fmt(v.xp)],["Referente",v.ref||"—"]])+panel("Movimientos financieros",ledger(state.ledger.filter(x=>x.user===id)))+panel("Cursos",table(["Curso","Estado"],state.enroll.filter(x=>x.user===id).map(x=>[state.items.find(i=>i.id===x.item)?.title,x.done?"Aprobado":"En progreso"])))+panel("Misiones",table(["Fecha","Actividad"],state.claims.filter(x=>x.user===id).map(x=>[displayDate(x.date),state.items.find(i=>i.id===x.item)?.title])))+panel("Solicitudes",table(["Tipo","GT","Estado"],state.requests.filter(x=>x.user===id).map(x=>[x.kind,fmt(x.gt),x.status])))+panel("Pedidos",table(["GT","Estado"],state.orders.filter(x=>x.user===id).map(x=>[fmt(x.gt),x.status])))+panel("Referidos directos",table(["Miembro","ID"],state.users.filter(x=>x.ref===id).map(x=>[x.name,x.id])))+panel("Notificaciones",table(["Fecha","Mensaje"],state.notes.filter(x=>x.user===id).slice(0,12).map(x=>[displayDate(x.date),x.text]))));return}
 if(cmd==="confirmTransfer"){let payload=JSON.parse(b.dataset.id);b.disabled=true;await mutate("transfer",payload);modal.close();return}
 b.disabled=true;await mutate(cmd,{id})
 }catch(err){msg(err.message);b.disabled=false}});
@@ -55,6 +56,7 @@ modal.addEventListener("close",async()=>{if(modal.dataset.popup){delete modal.da
 document.addEventListener("submit",async e=>{e.preventDefault();let f=e.target;let a=f.dataset.action;if(!a)return;let submit=f.querySelector('[type="submit"]');if(submit.disabled)return;submit.disabled=true;let p=Object.fromEntries(new FormData(f));p.id=f.dataset.id;
 try{
 if(["register","login","recover"].includes(a)){p.terms=p.terms==="on";let result=await api(a,p);if(result.recovery){dialog("Guarda tu código de recuperación",'<p>Lo necesitarás para restablecer la contraseña.</p><p><code>'+esc(result.recovery)+'</code></p><a class="gold" href="/app">Entrar al panel</a>')}else location.replace("/app");return}
+if(a==="backup"){let r=await fetch("/api/backup",{method:"POST",headers:{"Content-Type":"application/json","X-GMR":"1"},body:JSON.stringify(p)});if(!r.ok)throw Error("Autorización de respaldo inválida.");let url=URL.createObjectURL(await r.blob()),link=document.createElement("a");link.href=url;link.download="gold-master-rewards-backup.json.gz";link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);f.reset();return}
 if(a.startsWith("mfa")){let reply=await api("mfa",{...p,action:a});if(reply.secret){dialog("Configura tu autenticador",'<p>Agrega esta clave en tu aplicación de autenticación y confirma el código de seis dígitos en Seguridad.</p><p><code>'+esc(reply.secret)+'</code></p>')}else{await refresh();msg("Segundo factor actualizado.")}return}
 if(a==="restore"){await api("restore",p);location.replace("/login");return}
 if(a==="scenario"){let m=Number(p.members),lots=Number(p.lots),cost=Number(p.cost),g=Number(p.growth)/100;let arr=Array.from({length:12},(_,i)=>{let l=m*lots*(1+g)**i;return [i+1,fmt(l),usd(l*30000),usd(l*(30000-state.rates[0])),usd(l*state.rates[4]),usd(l*state.rates[0]-cost*1000)]});document.querySelector("#scenario").innerHTML=table(["Mes","Lotes","Comisión","Programa","Reserva","Retenido menos gastos"],arr);return}

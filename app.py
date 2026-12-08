@@ -32,6 +32,11 @@ def view(d,u):
             entry["risk"]="Alto" if entry["gt"]>=d["program"]["large"] else "Moderado" if entry["gt"]>=d["program"]["mid"] else "Bajo"
     out["refs"]=[dict(id=v["id"],name=v["name"],date=v["date"],active=v["active"]) for v in d["users"].values() if v["ref"]==actor]
     out["commissions"]=[dict(ticket=k,**v) for k,v in d["commissions"].items() if fin or v["user"]==actor]
+    from reports import comparison,education
+    if teach:out["education"]=education(d)
+    if fin:
+        from controls import DEFAULT_AWARDS
+        out["history"]=comparison(d);out["awardRules"]=d.get("awardRules",DEFAULT_AWARDS)
     if not fin:
         out["commissions"]=[dict(ticket=c["ticket"],lots=c["lots"],user=actor,date=c["date"],status=c["status"],amounts=[None,c["amounts"][1],None,None,None]) for c in out["commissions"]]
     if fin:
@@ -45,9 +50,9 @@ def app(env,start):
         if not isinstance(b,bytes):b=json.dumps(b,ensure_ascii=False).encode()
         start(code,headers+[("Content-Type",mime),("Content-Length",str(len(b)))]);return [b]
     if path=="/health":return send("200 OK",{"mode":"demo"})
-    if path in ("/","/app","/login","/registro","/legal","/legal.js","/styles.css","/ui.js","/portal.js","/program.js","/coin.svg","/mark.svg"):
-        f={"/":"index.html","/app":"app.html","/login":"app.html","/registro":"app.html","/legal":"legal.html"}.get(path,path[1:])
-        return send("200 OK",(PUBLIC/f).read_bytes(),{"html":"text/html; charset=utf-8","js":"text/javascript","css":"text/css","svg":"image/svg+xml"}[f.split(".")[-1]])
+    if path in ("/","/app","/login","/registro","/legal","/certificado","/certificate.js","/legal.js","/styles.css","/ui.js","/portal.js","/program.js","/coin.svg","/mark.svg","/collection.webp"):
+        f={"/":"index.html","/app":"app.html","/login":"app.html","/registro":"app.html","/legal":"legal.html","/certificado":"certificate.html"}.get(path,path[1:])
+        return send("200 OK",(PUBLIC/f).read_bytes(),{"html":"text/html; charset=utf-8","js":"text/javascript","css":"text/css","svg":"image/svg+xml","webp":"image/webp"}[f.split(".")[-1]])
     if not path.startswith("/api/"):return send("404 Not Found",{})
     try:
         p={}
@@ -103,6 +108,14 @@ def app(env,start):
                 iid=parse_qs(env["QUERY_STRING"]).get("id",[""])[0];it=next((x for x in d["items"] if x["id"]==iid and x.get("file")),None)
                 require(it and (u["role"] in ["instructor","superadmin"] or it["active"] and any(x["user"]==u["id"] and x["item"]==iid for x in d["enroll"])),"Archivo restringido.");return send("200 OK",base64.b64decode(it["file"]["data"]),it["file"]["type"])
             if method!="POST":return send("404 Not Found",{})
+            if path=="/api/backup":
+                from security import check
+                require(u["role"]=="superadmin" and verify(p.get("password",""),u["pw"]) and (not u.get("totp") or check(u["totp"],p.get("otp",""))),"Autorización de respaldo inválida.")
+                import gzip
+                export=dict(d,sessions={})
+                audit(d,u["id"],"Copia de seguridad","Exportación privada solicitada")
+                headers.append(("Content-Disposition",'attachment; filename="gold-master-rewards-backup.json.gz"'))
+                return send("200 OK",gzip.compress(json.dumps(export).encode()),"application/gzip")
             if path=="/api/mfa":
                 from security import manage
                 result=manage(d,u,p.get("action"),p);require(result,"Opción inválida.");return send("200 OK",result)

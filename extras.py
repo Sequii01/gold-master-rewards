@@ -10,7 +10,7 @@ def extended(d,u,a,p):
         obj.update(title=string(p["title"]),description=string(p["description"],4000),category=string(p["category"]))
         if obj["kind"]=="product":obj.update(gt=num(p["gt"]),stock=num(p["stock"]))
     elif a=="orderStatus":
-        require(admin,"Sin permiso.");o=next((o for o in d["orders"] if o["id"]==key),None);require(o,"Pedido inexistente.");status=p["status"];require(status in ("Preparando","Enviado","Entregado"),"Estado inválido.");o["status"]=status;notice(d,o["user"],"Pedido · "+status)
+        require(admin,"Sin permiso.");o=next((o for o in d["orders"] if o["id"]==key),None);require(o and o["status"] in ("Confirmado","Preparando","Enviado"),"Pedido no disponible.");status=p["status"];require(status in ("Preparando","Enviado","Entregado"),"Estado inválido.");o["status"]=status;notice(d,o["user"],"Pedido · "+status)
     elif a=="attendance":
         require(admin or u["role"]=="instructor","Sin permiso.");v=d["users"].get(p["user"]);require(v,"Miembro inválido.")
         s=next((s for s in d["sessionsLive"] if s["user"]==v["id"] and s["item"]==key),None);require(s and not s.get("checked"),"Asistencia no disponible.");s["checked"]=True;xpcredit(d,v,150)

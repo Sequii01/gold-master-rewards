@@ -19,6 +19,8 @@ def transaction():
         d=json.loads(row[0]) if row else seed()
         from programs import migrate
         migrate(d)
+        from catalog import populate
+        populate(d)
         from learning import init
         init(d)
         yield d

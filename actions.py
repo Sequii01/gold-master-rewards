@@ -5,6 +5,12 @@ def run(d,u,a,p):
     actor=u["id"]; admin=u["role"]=="superadmin"; finance=u["role"] in ("superadmin","finanzas"); teach=admin or u["role"]=="instructor"
     from programs import act,gate,deal,multiplier,latest
     from learning import act as edu_action,finish
+    from controls import settings
+    if settings(d,u,a,p):return
+    from settlement import advance,product_options,settle_order
+    settlements={"advanceWithdrawal":advance,"productOptions":product_options,"orderReview":settle_order}
+    if a in settlements:
+        settlements[a](d,u,p);return
     if act(d,u,a,p) or edu_action(d,u,a,p):return
     from extras import extended
     if extended(d,u,a,p):return
@@ -45,6 +51,9 @@ def run(d,u,a,p):
         if yes and (gt>=d["program"]["large"] or kind=="Ajuste GT") and len(r["reviewers"])<2:
             r["status"]="En revisión"
         else:
+            if kind=="Retiro" and yes:
+                r["status"]="Aprobado";r.setdefault("history",[]).append(dict(status="Aprobado",user=actor,date=now()))
+                notice(d,usr["id"],"Retiro aprobado · pendiente de procesamiento");audit(d,actor,a,r["reason"]);return
             if kind in ("Retiro","Transferencia"):
                 if yes:
                     move(d,usr,kind+" completado",0,-gt,-gt if kind=="Retiro" else 0,r["id"])
@@ -78,13 +87,16 @@ def run(d,u,a,p):
         else:fulfill(obj,u)
     elif a=="buy":
         enabled("store"); lines=p.get("cart");require(isinstance(lines,dict) and 0<len(lines)<=50,"Carrito vacío.")
-        total=0;detail=[]
+        total=0;detail=[];manual=False
         for iid,count in lines.items():
             prod=next((i for i in d["items"] if i["id"]==iid and i["kind"]=="product" and i["active"]),None); count=num(count,1,100)
-            require(prod and prod["stock"]>=count,"Inventario insuficiente.");gate(d,u,prod);price=prod["gt"]*(100-deal(d,u))//100;prod["stock"]-=count;total+=price*count;detail.append(dict(title=prod["title"],qty=count,gt=price))
+            require(prod and prod["stock"]>=count,"Inventario insuficiente.");gate(d,u,prod);manual=manual or prod.get("manual",False);price=prod["gt"]*(100-max(deal(d,u),prod.get("promo",0)))//100;prod["stock"]-=count;total+=price*count;detail.append(dict(item=iid,title=prod["title"],qty=count,gt=price))
         if total>u["balance"] and p.get("fill")=="Sí":
             short=total-u["balance"];move(d,u,"Adquisición de GT faltantes",short,back=short)
-        oid=uid();move(d,u,"Compra en Store",-total,back=-total,ref=oid);d["orders"].insert(0,dict(id=oid,user=actor,gt=total,lines=detail,status="Confirmado",date=now()))
+        oid=uid()
+        if manual:move(d,u,"Bloqueo por pedido",-total,total,ref=oid)
+        else:move(d,u,"Compra en Store",-total,back=-total,ref=oid)
+        d["orders"].insert(0,dict(id=oid,user=actor,gt=total,lines=detail,status="En revisión" if manual else "Confirmado",date=now()))
     elif a in ["enroll","exam"]:
         enabled("academy");require(obj.get("kind")=="course" and obj["active"],"Curso no disponible.")
         e=next((x for x in d["enroll"] if x["user"]==actor and x["item"]==key),None)
@@ -100,7 +112,8 @@ def run(d,u,a,p):
         notice(d,actor,"Clase reservada · "+obj["title"]+" · "+obj["date"])
         d["sessionsLive"].append(dict(user=actor,item=key,date=now()))
     elif a in ("support","quote"):
-        d["support"].append(dict(id=uid(),user=actor,kind="Cotización" if a=="quote" else "Soporte",text=string(p.get("text"),1500),date=now(),status="Abierto"))
+        from media import save_image
+        d["support"].append(dict(id=uid(),image=save_image(d,p.get("image")),user=actor,kind="Cotización" if a=="quote" else "Soporte",text=string(p.get("text"),1500),date=now(),status="Abierto"))
     elif a=="reply":
         require(admin,"Sin permiso.");row=next((x for x in d["support"] if x["id"]==key),None);require(row,"Solicitud inválida.")
         row.update(status="Respondido",reply=string(p.get("text"),1500));notice(d,row["user"],row["reply"])
@@ -126,7 +139,11 @@ def run(d,u,a,p):
     elif a=="toggleItem":
         require(obj and (admin or teach and obj["kind"] in ("course","live")),"Sin permiso.");obj["active"]=not obj["active"]
     elif a=="commission":
-        require(finance,"Sin permiso.");commission(d,target(),p.get("lots"),string(p.get("ticket"),100))
+        require(finance,"Sin permiso.");ticket=string(p.get("ticket"),100);v=target()
+        pending=d["pipeline"].get(ticket)
+        if pending:require(pending["user"]==v["id"] and pending["status"] in ("Estimada","Pendiente") and Decimal(pending["lots"])==Decimal(str(p["lots"])),"La comisión debe coincidir con el registro pendiente.")
+        commission(d,v,p.get("lots"),ticket)
+        if pending:pending["status"]="Pagada"
     elif a=="adjust":
         require(finance,"Sin permiso.");v=target();reason=string(p.get("reason"),600)
         if p.get("unit")=="XP":xpcredit(d,v,num(p.get("gt"),1))

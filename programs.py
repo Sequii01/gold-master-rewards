@@ -58,7 +58,7 @@ def act(d,u,a,p):
         require(ticket not in d["commissions"],"La comisión ya fue conciliada.")
         q=Decimal(str(p["lots"]));require(q.is_finite() and 0<q<=100000 and q==q.quantize(Decimal(".01")),"Lotes inválidos.")
         old=d["pipeline"].get(ticket)
-        if old:require(old["user"]==v["id"] and Decimal(old["lots"])==q and old["status"]!=status,"Operación duplicada o inconsistente.")
+        if old:require(old["status"]!="Corregida" and old["user"]==v["id"] and Decimal(old["lots"])==q and old["status"]!=status,"Operación duplicada o inconsistente.")
         if status=="Pagada":commission(d,v,q,ticket)
         elif old:require(old["status"]=="Estimada" and status=="Pendiente","Transición inválida.")
         d["pipeline"][ticket]=dict(ticket=ticket,user=v["id"],lots=str(q),status=status,date=now(),gt=int(q*d["rates"][1]),refgt=int(q*d["rates"][2]))
@@ -72,13 +72,16 @@ def act(d,u,a,p):
             vals=[num(x,0,90) for x in p["value"].split(",")];require(len(vals)==6,"Indica seis porcentajes.");cfg["discounts"]=vals
         elif p["key"]=="methods":
             vals=[string(x,65) for x in p["value"].split(",")];require(1<=len(vals)<=10,"Métodos inválidos.");cfg["methods"]=vals
+        elif p["key"]=="history":
+            cfg["history"]=p.get("value")=="Sí"
+            for account in d["users"].values():unlock(d,account)
         elif p["key"]=="cost":
             cfg["costAcquire"]=num(p["acquire"]);cfg["costRetain"]=num(p["retain"])
         else:raise ValueError("Opción inválida.")
     elif a=="legal":
         require(admin and p["title"] in LEGAL,"Sin permiso.");k=p["title"];d["legalVersions"].append(dict(title=k,version=latest(d)[k]+1,text=string(p["text"],5000),date=now()))
     elif a=="acceptLegal":
-        u["accepted"]=latest(d);d["accept"].append(dict(user=actor,versions=u["accepted"],date=now()))
+        u["accepted"]=latest(d);unlock(d,u);d["accept"].append(dict(user=actor,versions=u["accepted"],date=now()))
     elif a=="campaign":
         require(admin,"Sin permiso.");start=datetime.fromisoformat(p["start"]).date();end=datetime.fromisoformat(p["end"]).date();require(start<=end,"Fechas inválidas.")
         mid=p["mission"];require(any(x["id"]==mid and x["kind"]=="mission" for x in d["items"]),"Selecciona una misión financiada.")

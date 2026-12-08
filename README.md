@@ -63,3 +63,11 @@ El superadministrador puede restaurar la semilla desde **Admin → Configuració
 * Las fechas se muestran en horario de Santo Domingo. No hay envíos físicos, servicios de mensajería ni retiro a cuentas externas.
 * Los documentos son borradores versionados. La edición demostrativa requiere revisión legal, regulatoria, operativa y contractual antes de cualquier uso financiero.
 * El servicio web y PostgreSQL se aprovisionaron en plan gratuito. La base creada en Render vence el 6 de enero de 2027 a las 8:28 p. m. en Santo Domingo. La continuidad posterior requiere decidir una migración o un plan persistente antes de esa fecha.
+
+## Cobertura comprobada
+
+Ocho pruebas de integración ejercitan registro y recuperación, privacidad de rutas, conciliación por etapas, distribución por lote, idempotencia, bloqueo de saldo, aprobación por dos personas, procesamiento de retiros, devolución de inventario de pedidos manuales, aceptación de versiones legales, autorización de reserva, multiplicador Founders, segundo factor, carga de material, exámenes, ascenso y restauración en base temporal. El recorrido visual cubre las once áreas de miembro y diez pestañas administrativas en escritorio y móvil. El catálogo utiliza arte y retratos ficticios creados para esta presentación.
+
+La simulación de Zoom mantiene calendario, inscripción y asistencia interna. La recepción de operaciones de Vantage se demuestra con tickets introducidos por el administrador. La demo permite programar comunicados que aparecen al consultar el portal. Para operación continua se necesitan sincronización externa, notificaciones en segundo plano e infraestructura de producción. Las credenciales de prueba y el secreto de inicialización se mantienen fuera de GitHub.
+
+**Exportación antes del vencimiento.** Dirección puede descargar una copia desde Admin → Configuración → Copia privada de la demostración. Se requiere volver a introducir la contraseña y el código del autenticador si está activado. La exportación excluye las sesiones activas. Conserva el archivo en almacenamiento privado. Para una migración, el operador debe restaurarlo en una base vacía, comprobar los totales de respaldo y reserva e iniciar nuevas sesiones.

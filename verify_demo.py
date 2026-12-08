@@ -1,6 +1,8 @@
 """Pruebas de integración WSGI en base temporal sin tocar cuentas desplegadas."""
 import io,json,os,tempfile,unittest,uuid
 from pathlib import Path
+if os.environ.get("DATABASE_URL") or os.environ.get("RENDER"):
+    raise RuntimeError("Ejecuta las pruebas en una base temporal local.")
 os.environ.setdefault("DEMO_KEY","test-only-"+uuid.uuid4().hex)
 from app import app,transaction
 from economy import seedpass
@@ -42,4 +44,39 @@ class DemoTest(unittest.TestCase):
         self.login("direccion");self.action("settings",id="store");self.assertFalse(self.state()["settings"]["store"])
         self.assertEqual(self.req("/api/restore",dict(confirm="RESTAURAR",password=seedpass("direccion")))[0]["code"],200)
         self.assertEqual(self.req("/api/state")[0]["code"],401);self.login("direccion");self.assertTrue(self.state()["settings"]["store"])
+    def test_withdrawal_lifecycle_and_stock_reservation(self):
+        self.login("alma");self.action("withdraw",gt=25000,method="USDT",extra="Sí");key=self.state()["requests"][0]["id"]
+        self.login("direccion");self.action("review",id=key,decision="Aprobar",reason="Ensayo")
+        self.assertEqual(self.state()["requests"][0]["status"],"Aprobado")
+        self.action("advanceWithdrawal",id=key);self.action("advanceWithdrawal",id=key);self.action("advanceWithdrawal",400,id=key)
+        product=next(i for i in self.state()["items"] if i["kind"]=="product")
+        self.action("productOptions",id=product["id"],approval="Manual",featured="Sí",promo=10)
+        self.login("alma");balance=self.state()["user"]["balance"];self.action("buy",cart={product["id"]:1});order=self.state()["orders"][0];self.assertEqual(order["status"],"En revisión")
+        self.login("direccion");self.action("orderReview",id=order["id"],decision="Rechazar",reason="Prueba de devolución")
+        self.login("alma");self.assertEqual(self.state()["user"]["balance"],balance);self.assertEqual(self.state()["user"]["held"],0)
+    def test_commission_stages_and_agreements(self):
+        self.login("direccion");before=self.state()["backing"];params=dict(user="alma",ticket="demo-staged",lots=1)
+        self.action("stage",stage="Estimada",**params);self.action("stage",stage="Pendiente",**params);self.assertEqual(self.state()["backing"],before)
+        self.action("stage",stage="Pagada",**params);self.action("stage",400,stage="Pagada",**params)
+        self.action("legal",title="Gold Tokens",text="Revisión ficticia 2")
+        self.login("alma");self.action("topup",400,gt=50);self.action("acceptLegal");self.action("topup",gt=50)
+    def test_protected_reserve_and_campaign(self):
+        self.login("direccion");start=self.state()["reserve"];self.action("protect",gt=1000,reason="Ensayo",plan="Reponer el próximo mes")
+        r=self.state()["reservePending"][-1];self.action("protectReview",400,id=r["id"],decision="Aprobar")
+        self.login("control");self.action("protectReview",id=r["id"],decision="Aprobar");self.assertEqual(self.state()["reserve"],start-1000)
+        self.login("alma");self.action("joinCampaign",id="founders");m=next(i for i in self.state()["items"] if i["kind"]=="mission");self.action("claim",id=m["id"]);self.assertEqual(self.state()["user"]["xp"],3150)
+    def test_security_and_education(self):
+        import time
+        from security import code
+        self.login("alma");pw=seedpass("alma");_,r=self.req("/api/mfa",dict(action="mfaStart",password=pw));otp=code(r["secret"],int(time.time())//30)
+        self.assertEqual(self.req("/api/mfa",dict(action="mfaEnable",password=pw,otp=otp))[0]["code"],200)
+        self.assertEqual(self.req("/api/login",dict(email="alma@gmr.example",password=pw))[0]["code"],400)
+        self.assertEqual(self.req("/api/login",dict(email="alma@gmr.example",password=pw,otp=otp))[0]["code"],200)
+        self.login("direccion");course=next(i for i in self.state()["items"] if i["kind"]=="course")
+        self.action("courseFunds",id=course["id"],gt=250,stock=2)
+        self.action("quizSetup",id=course["id"],lines="Unidad de aprendizaje|XP\nMoneda|GT",score=100)
+        self.login("valeria");self.action("exam",id=course["id"],answer="XP",answer1="GT")
+        self.assertEqual(self.state()["enroll"][0]["score"],100);self.assertEqual(self.state()["quizAttempts"][-1]["score"],100)
+        self.assertTrue(any(x["kind"]=="Recompensa educativa" and x["gt"]==250 for x in self.state()["ledger"]))
+
 if __name__=="__main__":unittest.main()

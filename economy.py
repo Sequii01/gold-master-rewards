@@ -44,11 +44,18 @@ def xpcredit(d,u,n):
     for name,threshold,_ in RANKS:
         if before[1]<threshold<=u["xp"]:
             u["ranks"].append(dict(name=name,date=now()))
-            award={"Bronce":0,"Plata":2500,"Oro":10000,"Diamante":25000,"Élite":100000,"Master Élite":250000}[name]
+            from controls import DEFAULT_AWARDS
+            award=dict(zip((r[0] for r in RANKS),d.get("awardRules",DEFAULT_AWARDS)))[name]
             if award and d.get("buckets",[0,0])[1]>=award:
                 d["buckets"][1]-=award;d["reserve"]-=award;move(d,u,"Premio de rango "+name,award,back=award)
                 d["reserveLog"].append(dict(user=u["id"],date=now(),amount=award,text="Premio "+name,src=1,dest="Respaldo"))
             notice(d,u["id"],"Nuevo rango · "+name)
+def eligible_ref(d,u):
+    cfg=d.get("program",{})
+    accepted=all(u.get("accepted",{}).get(x["title"],1)>=x["version"] for x in d.get("legalVersions",[]))
+    historical=not cfg.get("history") or any(c["user"]==u["id"] for c in d["commissions"].values())
+    return u["opt"] and u["trained"] and u["verified"] and accepted and historical
+
 def commission(d,u,lots,ticket):
     require(ticket not in d["commissions"],"Esta operación ya fue conciliada.")
     require(u["opt"] and u["account"],"Primero activa cashback y vincula la cuenta simulada.")
@@ -61,7 +68,7 @@ def commission(d,u,lots,ticket):
     move(d,u,"Cashback confirmado",cash,back=cash,ref=ticket)
     parent=d["users"].get(u["ref"])
     if parent:
-        unlocked=parent["opt"] and parent["trained"] and parent["verified"] and parent["terms"]=="1"
+        unlocked=eligible_ref(d,parent)
         move(d,parent,"Referido confirmado",refer if unlocked else 0,0 if unlocked else refer,refer,ticket)
         if not unlocked: d["locks"].append(dict(user=parent["id"],gt=refer,ref=ticket))
     else: d["unassigned"]+=refer
@@ -71,8 +78,9 @@ def commission(d,u,lots,ticket):
         d["buckets"]=[x+y for x,y in zip(d["buckets"],alloc)]
         d["reserveLog"].append(dict(user=u["id"],date=now(),amount=reserve,text="Comisión "+ticket,src="Comisión",dest="Reserva"))
     d["commissions"][ticket]=dict(user=u["id"],lots=str(q),amounts=amounts,date=now(),status="Pagada y conciliada")
+    unlock(d,u)
 def unlock(d,u):
-    if all([u["opt"],u["trained"],u["verified"],u["terms"]=="1"]):
+    if eligible_ref(d,u):
         for x in list(d["locks"]):
             if x["user"]==u["id"]:
                 move(d,u,"Desbloqueo de referidos",x["gt"],-x["gt"],ref=x["ref"]); d["locks"].remove(x)
