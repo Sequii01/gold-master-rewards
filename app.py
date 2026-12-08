@@ -1,0 +1,91 @@
+import os,json,re,time,threading,hashlib,secrets
+from collections import defaultdict,deque
+from pathlib import Path
+from http.cookies import SimpleCookie
+from urllib.parse import parse_qs
+from db import transaction
+from economy import *
+from actions import run
+PUBLIC=Path(__file__).parent/"public"
+rates=defaultdict(deque);mutex=threading.Lock()
+def profile(u):return {k:v for k,v in u.items() if k!="pw"}
+def view(d,u):
+    actor=u["id"]; admin=u["role"]=="superadmin"; fin=admin or u["role"]=="finanzas";teach=admin or u["role"]=="instructor"
+    out=dict(user=profile(u),ranks=RANKS,settings=d["settings"],items=[],posts=[x for x in d["posts"] if x["active"] or admin],ranking=sorted([dict(name=v["name"],xp=v["xp"]) for v in d["users"].values() if v["ranking"]],key=lambda v:-v["xp"]))
+    for item in d["items"]:
+        if not item["active"] and not (admin or teach and item["kind"] in ["course","live"]):continue
+        it={k:v for k,v in item.items() if k not in ["file","answer","lesson"]};it["hasFile"]=bool(item.get("file"))
+        if teach or any(x["item"]==it["id"] and x["user"]==actor for x in d["enroll"]):it["lesson"]=item.get("lesson")
+        out["items"].append(it)
+    for k in ["ledger","claims","orders","requests","enroll","sessionsLive","notes","support"]:
+        out[k]=[x for x in d[k] if x["user"]==actor or admin or fin and k in ["requests","ledger"] or teach and k in ["enroll","sessionsLive"]]
+    out["refs"]=[dict(id=v["id"],name=v["name"],date=v["date"],active=v["active"]) for v in d["users"].values() if v["ref"]==actor]
+    out["commissions"]=[dict(ticket=k,**v) for k,v in d["commissions"].items() if fin or v["user"]==actor]
+    if fin:
+        out.update(backing=d["backing"],reserve=d["reserve"],reserveSplit=d["reserveSplit"],pool=d["missionPool"],rates=d["rates"],expenses=d["expenses"],audit=d["audit"][-300:],users=[profile(v) for v in d["users"].values() if v["role"]=="cliente"])
+    return out
+def app(env,start):
+    path=env["PATH_INFO"];method=env["REQUEST_METHOD"];headers=[("X-Content-Type-Options","nosniff"),("Referrer-Policy","same-origin"),("X-Frame-Options","DENY"),("Cache-Control","no-store"),("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; frame-ancestors 'none'; form-action 'self'")]
+    def send(code,b,mime="application/json; charset=utf-8"):
+        if not isinstance(b,bytes):b=json.dumps(b,ensure_ascii=False).encode()
+        start(code,headers+[("Content-Type",mime),("Content-Length",str(len(b)))]);return [b]
+    if path=="/health":return send("200 OK",{"mode":"demo"})
+    if path in ("/","/app","/login","/registro","/legal","/styles.css","/ui.js","/portal.js","/coin.svg","/mark.svg"):
+        f={"/":"index.html","/app":"app.html","/login":"app.html","/registro":"app.html","/legal":"legal.html"}.get(path,path[1:])
+        return send("200 OK",(PUBLIC/f).read_bytes(),{"html":"text/html; charset=utf-8","js":"text/javascript","css":"text/css","svg":"image/svg+xml"}[f.split(".")[-1]])
+    if not path.startswith("/api/"):return send("404 Not Found",{})
+    try:
+        p={}
+        if method=="POST":
+            if env.get("CONTENT_TYPE","").split(";")[0]!="application/json" or env.get("HTTP_X_GMR")!="1":return send("403 Forbidden",{})
+            length=num(env.get("CONTENT_LENGTH",0),1,4300000);p=json.loads(env["wsgi.input"].read(length));require(isinstance(p,dict),"Datos inválidos.")
+            ip=env.get("HTTP_X_RENDER_CONNECTING_IP") or env.get("REMOTE_ADDR")
+            with mutex:
+                q=rates[(ip,path in ["/api/login","/api/register","/api/recover"])]
+                while q and q[0]<time.time()-60:q.popleft()
+                if len(q)>=(20 if path in ["/api/login","/api/register","/api/recover"] else 90):return send("429 Too Many Requests",{"error":"Espera un minuto para volver a intentar."})
+                q.append(time.time())
+        cookie=SimpleCookie();cookie.load(env.get("HTTP_COOKIE",""));token=cookie["gmr"].value if "gmr" in cookie else "";sk=hashlib.sha256(token.encode()).hexdigest()
+        with transaction() as d:
+            s=d["sessions"].get(sk,{});u=d["users"].get(s.get("user")) if s.get("until",0)>time.time() else None
+            if u and not u["active"]:u=None
+            if path=="/api/certificate" and method=="GET":
+                cid=parse_qs(env.get("QUERY_STRING","")).get("id",[""])[0];e=next((x for x in d["enroll"] if x.get("cert")==cid),None);require(e,"Certificado inexistente.")
+                return send("200 OK",dict(member=d["users"][e["user"]]["name"],course=next(i["title"] for i in d["items"] if i["id"]==e["item"]),id=cid))
+            if path in ["/api/login","/api/register","/api/recover"] and method=="POST":
+                email=string(p.get("email"),150).lower();require(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email),"Correo inválido.")
+                pw=string(p.get("password"),256);v=next((x for x in d["users"].values() if x["email"]==email),None);reply={}
+                if path=="/api/register":
+                    require(len(pw)>=12 and p.get("terms")==True,"Acepta los términos y usa al menos 12 caracteres.");ref=p.get("ref","").strip().lower();require(not ref or ref in d["users"] and d["users"][ref]["role"]=="cliente","Código de referido inválido.")
+                    v=member(d,"gm-"+uid()[:9],string(p.get("name"),75),email,pw,ref=ref or None);d["accept"].append(dict(user=v["id"],version="1",date=now()))
+                    recovery=secrets.token_urlsafe(24);d["resets"][v["id"]]=hashlib.sha256(recovery.encode()).hexdigest();reply["recovery"]=recovery
+                elif path=="/api/recover":
+                    require(v and len(pw)>=12 and hmac.compare_digest(d["resets"].get(v["id"],"-"),hashlib.sha256(str(p.get("code","")).encode()).hexdigest()),"Datos de recuperación inválidos.")
+                    v["pw"]=hashed(pw);recovery=secrets.token_urlsafe(24);d["resets"][v["id"]]=hashlib.sha256(recovery.encode()).hexdigest();reply["recovery"]=recovery;d["sessions"]={k:x for k,x in d["sessions"].items() if x["user"]!=v["id"]}
+                else:require(v and v["active"] and verify(pw,v["pw"]),"Credenciales incorrectas.")
+                secret=secrets.token_urlsafe(32);d["sessions"][hashlib.sha256(secret.encode()).hexdigest()]=dict(user=v["id"],until=time.time()+8*3600,popup=True)
+                headers.append(("Set-Cookie","gmr="+secret+"; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800"+("; Secure" if os.getenv("RENDER") else "")));return send("200 OK",reply)
+            if not u:return send("401 Unauthorized",{"error":"Inicia sesión."})
+            if path=="/api/state" and method=="GET":
+                data=view(d,u);data["popup"]=s["popup"];return send("200 OK",data)
+            if path=="/api/file" and method=="GET":
+                iid=parse_qs(env["QUERY_STRING"]).get("id",[""])[0];it=next((x for x in d["items"] if x["id"]==iid and x.get("file")),None)
+                require(it and (u["role"] in ["instructor","superadmin"] or it["active"] and any(x["user"]==u["id"] and x["item"]==iid for x in d["enroll"])),"Archivo restringido.");return send("200 OK",base64.b64decode(it["file"]["data"]),it["file"]["type"])
+            if method!="POST":return send("404 Not Found",{})
+            if path=="/api/logout":d["sessions"].pop(sk,None);headers.append(("Set-Cookie","gmr=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"))
+            elif path=="/api/dismiss":s["popup"]=False
+            elif path=="/api/action":
+                key=u["id"]+"/"+string(p.get("nonce"),80)
+                if key not in d["keys"]:
+                    run(d,u,p.get("action"),p);d["keys"][key]=now()
+            elif path=="/api/restore":
+                require(u["role"]=="superadmin" and p.get("confirm")=="RESTAURAR" and verify(p.get("password",""),u["pw"]),"Confirmación incorrecta.")
+                snapshot=seed();d.clear();d.update(snapshot);audit(d,u["id"],"Restauración","Restauración de demostración")
+            else:return send("404 Not Found",{})
+            return send("200 OK",{"ok":True})
+    except (ValueError,KeyError,TypeError,InvalidOperation) as e:return send("400 Bad Request",{"error":str(e)[:180]})
+    except Exception:
+        import traceback;traceback.print_exc();return send("503 Service Unavailable",{"error":"No se pudo completar la operación."})
+if __name__=="__main__":
+    from wsgiref.simple_server import make_server
+    make_server("127.0.0.1",int(os.getenv("PORT","8100")),app).serve_forever()
