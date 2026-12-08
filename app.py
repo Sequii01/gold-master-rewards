@@ -50,7 +50,7 @@ def app(env,start):
         if not isinstance(b,bytes):b=json.dumps(b,ensure_ascii=False).encode()
         start(code,headers+[("Content-Type",mime),("Content-Length",str(len(b)))]);return [b]
     if path=="/health":return send("200 OK",{"mode":"demo"})
-    if path in ("/","/app","/login","/registro","/legal","/certificado","/certificate.js","/legal.js","/styles.css","/ui.js","/portal.js","/program.js","/coin.svg","/mark.svg","/collection.webp"):
+    if path in ("/","/app","/login","/registro","/legal","/certificado","/certificate.js","/legal.js","/styles.css","/ui.js","/portal.js","/program.js","/coin.svg","/mark.svg","/collection.webp","/v2.css","/v2.js") or (re.fullmatch(r"/v2-[a-z0-9]+\.webp",path) and (PUBLIC/path[1:]).is_file()):
         f={"/":"index.html","/app":"app.html","/login":"app.html","/registro":"app.html","/legal":"legal.html","/certificado":"certificate.html"}.get(path,path[1:])
         return send("200 OK",(PUBLIC/f).read_bytes(),{"html":"text/html; charset=utf-8","js":"text/javascript","css":"text/css","svg":"image/svg+xml","webp":"image/webp"}[f.split(".")[-1]])
     if not path.startswith("/api/"):return send("404 Not Found",{})
