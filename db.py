@@ -17,6 +17,10 @@ def transaction():
         cur.execute("CREATE TABLE IF NOT EXISTS rewards_demo (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
         cur.execute("SELECT payload FROM rewards_demo WHERE id=1");row=cur.fetchone()
         d=json.loads(row[0]) if row else seed()
+        from programs import migrate
+        migrate(d)
+        from learning import init
+        init(d)
         yield d
         data=json.dumps(d,separators=(",",":"))
         if row and data!=row[0]:

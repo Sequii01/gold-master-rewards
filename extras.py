@@ -32,6 +32,8 @@ def add_seed(d):
         d["accept"].append(dict(user=v["id"],date=v["date"],version="1"))
     for x in d["items"]:
         if x["kind"]=="live":x["date"]=(datetime.now(RD)+timedelta(days=2)).isoformat(timespec="minutes")
+    from programs import migrate
+    migrate(d)
     product=next(i for i in d["items"] if i["kind"]=="product")
     course=next(i for i in d["items"] if i["kind"]=="course")
     live=next(i for i in d["items"] if i["kind"]=="live")
